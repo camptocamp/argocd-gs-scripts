@@ -4,7 +4,7 @@
 # reserved by each pod, and checks whether a rolling update of the Deployments
 # fits within the remaining margin.
 #
-# Usage: ./k8s-quota-report.sh <namespace>
+# Usage: ./analyse-quotas <namespace>
 # Dependencies: kubectl, jq, column (metrics-server is optional, for use with 'kubectl top')
 
 set -euo pipefail
@@ -14,7 +14,7 @@ usage() { echo "Usage: $0 <namespace>" >&2; exit 1; }
 NS="$1"
 
 for cmd in kubectl jq column; do
-  command -v "$cmd" >/dev/null || { echo "Commande requise manquante : $cmd" >&2; exit 1; }
+  command -v "$cmd" >/dev/null || { echo "Missing required command: $cmd" >&2; exit 1; }
 done
 
 if [[ -t 1 ]]; then
@@ -28,9 +28,10 @@ section() { printf '\n%s== %s ==%s\n' "$B" "$1" "$N"; }
 kubectl get namespace "$NS" >/dev/null
 
 # ---------------------------------------------------------------------------
-# Fonctions jq communes : conversion des quantités Kubernetes et calcul des
-# ressources effectives d'un pod (comme le fait le contrôleur de quota).
+# Common jq functions: conversion of the Kubernetes quantities and computation
+# of the effective resources of a pod (as done by the quota controller).
 # ---------------------------------------------------------------------------
+# shellcheck disable=SC2016
 JQ_LIB='
 def cpu_m:
   if . == null then null
@@ -69,9 +70,9 @@ def fmt($name):
   elif ($name|test("memory|storage")) then fmt_mem
   else tostring end;
 
-# Ressource effective d un pod (ou d un template de pod) :
-#   max(somme conteneurs + sidecars, plus gros init container + sidecars) + overhead
-# Pour les limits : null si un conteneur n en déclare pas (= pas de limite).
+# Effective resource of a pod (or a pod template):
+#   max(sum of containers + sidecars, largest init container + sidecars) + overhead
+# For limits: null if a container does not declare one (= no limit).
 def eff($kind; $key; conv):
   (.spec // {}) as $sp
   | if $kind == "limits"
@@ -149,7 +150,7 @@ fi
         (if ($top|length) > 0 then (map(.mu // 0)|add // 0|fmt_mem) else "-" end)]
        | @tsv)'
 } | column -t -s $'\t'
-printf '%sLIM "-" = au moins un conteneur sans limite déclarée.%s\n' "$D" "$N"
+printf '%sLIM "-" = at least one container without a declared limit.%s\n' "$D" "$N"
 
 # ---------------------------------------------------------------------------
 # 3. LimitRange (valeurs injectées par défaut dans les conteneurs)
@@ -168,10 +169,10 @@ if [[ $(jq '.items | length' <<<"$LR_JSON") -gt 0 ]]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Simulation d'un rolling update : les pods "surge" tiennent-ils dans la marge ?
+# 4. Rolling update simulation: do the "surge" pods fit within the remaining margin?
 # ---------------------------------------------------------------------------
 if [[ $(jq '.items | length' <<<"$QUOTA_JSON") -gt 0 ]]; then
-  # Marge libre minimale par ressource, tous quotas confondus
+  # Minimum free margin per resource, across all quotas
   FREE_JSON=$(jq "$JQ_LIB"'
     [ .items[] | (.status.used // {}) as $u
       | (.status.hard // {}) | to_entries[] | .key as $r

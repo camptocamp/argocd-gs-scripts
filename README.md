@@ -2,6 +2,12 @@
 
 Scripts shared between argocd gs repositories.
 
+## `analyse-quotas`
+
+Display the `ResourceQuota` of a namespace, the requests/limits and real usage of each pod, and simulate whether the surge pods of the Deployments rolling updates fit within the remaining quota margin.
+
+Usage: `analyse-quotas <namespace>`
+
 ## `delete-k8s-resources`
 
 Delete all Kubernetes resources whose name contains a substring across multiple resource types.
